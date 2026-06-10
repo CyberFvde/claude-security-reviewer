@@ -1,0 +1,45 @@
+name: Security Review
+
+# Cost control: trigger ONLY on pull requests targeting main.
+# No pushes, no other branches, no schedules.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+# Least-privilege token: read code, write the single review comment.
+permissions:
+  contents: read
+  pull-requests: write
+
+# Cost control: a new push to the same PR cancels the in-flight review,
+# so rapid-fire commits never stack API spend.
+concurrency:
+  group: claude-security-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  claude-security-review:
+    name: Claude Security Review
+    # Skip drafts (cost) and forks (secrets are unavailable to fork PRs;
+    # a skipped job still satisfies branch protection).
+    if: ${{ !github.event.pull_request.draft && !github.event.pull_request.head.repo.fork }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5 # pin to a full commit SHA in production (see docs/GOVERNANCE.md)
+
+      # This repo dogfoods itself. Consumers replace `./` with:
+      #   uses: CyberFvde/claude-security-reviewer@v1
+      - name: Claude security review
+        uses: ./
+        with:
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          fail-on: high
+          # sarif-file: results.sarif   # optional: pair with codeql-action/upload-sarif
+
+      - name: Run guardrail unit tests
+        run: |
+          pip install --quiet pytest
+          pytest tests/ -q

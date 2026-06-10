@@ -1,0 +1,78 @@
+name: "Claude Security Reviewer"
+description: >-
+  Tiered, guardrailed AI security review for pull requests:
+  Haiku triage → Sonnet review → Opus deep-dive, with prompt-injection and
+  data-exfiltration defenses. Designed to run as a required CI check.
+author: "Tony Fadayomi (@CyberFvde)"
+branding:
+  icon: "shield"
+  color: "orange"
+
+inputs:
+  anthropic-api-key:
+    description: "Anthropic API key (store as a repository/organization secret)"
+    required: true
+  github-token:
+    description: "Token used to read the PR diff and upsert the review comment"
+    required: false
+    default: ${{ github.token }}
+  triage-model:
+    description: "Cheap model used to classify file risk (tier 1)"
+    required: false
+    default: "claude-haiku-4-5-20251001"
+  review-model:
+    description: "Mid-tier model for standard-risk files (tier 2)"
+    required: false
+    default: "claude-sonnet-4-6"
+  deep-model:
+    description: "Top-tier model for security-critical files (tier 3)"
+    required: false
+    default: "claude-opus-4-8"
+  fail-on:
+    description: "Minimum severity that fails the check: critical|high|medium|low|none"
+    required: false
+    default: "high"
+  fail-open:
+    description: "If the AI pipeline itself errors: pass the check (true) or fail it (false)"
+    required: false
+    default: "true"
+  max-files:
+    description: "Maximum number of changed files sent for analysis (cost cap)"
+    required: false
+    default: "40"
+  max-patch-bytes:
+    description: "Maximum total diff bytes sent for analysis (cost cap)"
+    required: false
+    default: "300000"
+  sarif-file:
+    description: "Optional path to write SARIF 2.1.0 output for code scanning upload"
+    required: false
+    default: ""
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5 # pin to a full commit SHA in production (see docs/GOVERNANCE.md)
+      with:
+        python-version: "3.12"
+
+    - name: Install dependencies
+      shell: bash
+      run: pip install --quiet --disable-pip-version-check -r "${{ github.action_path }}/requirements.txt"
+
+    - name: Run tiered security review
+      shell: bash
+      env:
+        ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        TRIAGE_MODEL: ${{ inputs.triage-model }}
+        REVIEW_MODEL: ${{ inputs.review-model }}
+        DEEP_MODEL: ${{ inputs.deep-model }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        FAIL_OPEN: ${{ inputs.fail-open }}
+        MAX_FILES: ${{ inputs.max-files }}
+        MAX_PATCH_BYTES: ${{ inputs.max-patch-bytes }}
+        SARIF_FILE: ${{ inputs.sarif-file }}
+      run: python "${{ github.action_path }}/src/review.py"
